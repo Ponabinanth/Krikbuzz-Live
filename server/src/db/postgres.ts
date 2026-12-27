@@ -93,7 +93,14 @@ export class PostgresMatchRepository implements MatchRepository {
   public readonly pool: pg.Pool;
 
   constructor(databaseUrl: string) {
-    this.pool = new Pool({ connectionString: databaseUrl, max: 20, idleTimeoutMillis: 30000 });
+    const isLocal = /localhost|127\.0\.0\.1|@postgres:/i.test(databaseUrl);
+    const requiresSsl = !isLocal || /sslmode=require/i.test(databaseUrl);
+    this.pool = new Pool({
+      connectionString: databaseUrl,
+      max: 20,
+      idleTimeoutMillis: 30000,
+      ssl: requiresSsl ? { rejectUnauthorized: false } : undefined,
+    });
   }
 
   async init(): Promise<void> {

@@ -30,7 +30,10 @@ async function resolveRepository(
     return { repo: customRepo, dbMode: customRepo instanceof PostgresMatchRepository ? 'postgres' : 'memory' };
   }
 
-  if (config.USE_MEMORY_DB) {
+  if (config.USE_MEMORY_DB || !config.DATABASE_URL.trim()) {
+    if (!config.DATABASE_URL.trim() && !config.USE_MEMORY_DB) {
+      console.warn('[krikbuzz] No DATABASE_URL configured — running with in-memory repository. Attach PostgreSQL (e.g. Neon / Supabase / Render Postgres) for persistence.');
+    }
     const mem = new InMemoryMatchRepository();
     await mem.init();
     return { repo: mem, dbMode: 'memory' };
@@ -44,8 +47,8 @@ async function resolveRepository(
     await pgRepo.close().catch(() => {});
     const code = (err as { code?: string })?.code;
     const isConnErr = code === 'ECONNREFUSED' || code === 'ENOTFOUND';
-    if (config.NODE_ENV !== 'production' && isConnErr) {
-      console.warn('[krikbuzz] PostgreSQL unreachable — using in-memory dev repository.');
+    if (isConnErr && /localhost|127\.0\.0\.1/i.test(config.DATABASE_URL)) {
+      console.warn('[krikbuzz] Local PostgreSQL unreachable — falling back to in-memory repository.');
       const mem = new InMemoryMatchRepository();
       await mem.init();
       return { repo: mem, dbMode: 'memory' };
@@ -96,7 +99,7 @@ export async function startServer(
   const server = http.createServer(app);
   wsHub.attach(server);
 
-  await new Promise<void>((resolve) => server.listen(config.PORT, resolve));
+  await new Promise<void>((resolve) => server.listen(config.PORT, config.HOST, resolve));
   const address = server.address();
   const port = typeof address === 'object' && address ? address.port : config.PORT;
 

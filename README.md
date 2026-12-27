@@ -46,6 +46,21 @@ Actual local **50-client WebSocket load test** result:
 }
 ```
 
+## Deploy (One-Click Free Hosting)
+
+> **Important:** Krikbuzz Live runs **Express + WebSockets (`/ws`) + a live simulator** on one Node.js server. Do **not** deploy to static-only hosts like GitHub Pages. Use **Render**, **Railway**, **Fly.io**, or any Docker host.
+
+### Option 1: Render (Free, uses `render.yaml`)
+1. Go to [render.com](https://render.com) → **New → Web Service** → connect `Ponabinanth/Krikbuzz-Live`.
+2. Render automatically reads `render.yaml`, or set:
+   - **Build Command:** `npm install --include=dev && npm run build`
+   - **Start Command:** `npm start`
+   - **Health Check Path:** `/api/health`
+3. Works immediately without a database (in-memory mode). For persistence across redeploys, create a free **Neon** or **Supabase** PostgreSQL database and add `DATABASE_URL` in Render's **Environment** tab (SSL is auto-enabled for cloud Postgres).
+
+### Option 2: Docker / Railway / Fly.io
+A multi-stage `Dockerfile` and `Procfile` are included — deploy straight from the repo root.
+
 ## Architecture
 
 ```text

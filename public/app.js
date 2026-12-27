@@ -48,10 +48,15 @@
     },
   };
 
+  const API_BASE = (window.KRIKBUZZ_API_BASE || '').replace(/\/+$/, '');
+  const IS_VERCEL_STANDALONE = !API_BASE && /\.vercel\.app$/i.test(location.hostname);
+  let pollTimer = null;
+
   async function api(url, opts = {}) {
+    const fullUrl = /^https?:\/\//.test(url) ? url : `${API_BASE}${url}`;
     const headers = { 'Content-Type': 'application/json', ...(opts.headers || {}) };
     if (state.token) headers.Authorization = `Bearer ${state.token}`;
-    const res = await fetch(url, { ...opts, headers });
+    const res = await fetch(fullUrl, { ...opts, headers });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) {
       const e = new Error(data.error || `HTTP ${res.status}`);
@@ -59,6 +64,59 @@
       throw e;
     }
     return data;
+  }
+
+  function startHttpPolling() {
+    clearInterval(pollTimer);
+    let pollCount = 0;
+    setConn('live', IS_VERCEL_STANDALONE ? 'Live (Vercel)' : 'Live (Poll)');
+    pollTimer = setInterval(async () => {
+      try {
+        pollCount += 1;
+        const res = await api(`/api/matches/${encodeURIComponent(state.matchId)}/balls?since=${state.lastSeq}&tick=1`);
+        // Recover seamlessly if a serverless cold start resets in-memory seq
+        if (typeof res.lastSeq === 'number' && res.lastSeq < state.lastSeq) {
+          state.lastSeq = 0;
+          state.balls = [];
+          state.seen.clear();
+          state.scorecardInnings = 1;
+          await loadMatch(state.matchId);
+          return;
+        }
+        if (res.scorecard) state.scorecard = res.scorecard;
+        if (res.winProbability) state.winProb = res.winProbability;
+        if (Array.isArray(res.balls) && res.balls.length > 0) {
+          for (const b of res.balls) {
+            if (typeof b.cycle === 'number' && b.cycle !== state.cycle) {
+              state.cycle = b.cycle;
+              state.balls = [];
+              state.seen.clear();
+              state.scorecardInnings = 1;
+            }
+            const added = addBall(b);
+            if (added) {
+              flash(b);
+              trigger3D(b);
+            }
+          }
+          saveOffline();
+          if (state.scorecard) renderScoreboard();
+          renderFeed();
+          renderPredictions();
+        }
+        if (pollCount % 4 === 0) {
+          const [lb, ch] = await Promise.all([
+            api(`/api/matches/${encodeURIComponent(state.matchId)}/leaderboard`).catch(() => null),
+            api(`/api/matches/${encodeURIComponent(state.matchId)}/chat`).catch(() => null),
+          ]);
+          if (lb?.leaderboard) { state.leaderboard = lb.leaderboard; renderLeaderboard(); }
+          if (ch?.messages) { state.chat = ch.messages; renderChat(); }
+        }
+        setConn('live', IS_VERCEL_STANDALONE ? 'Live (Vercel)' : 'Live (Poll)');
+      } catch {
+        setConn('reconnecting', 'Retrying…');
+      }
+    }, 2500);
   }
 
   function toast(text) {
@@ -481,10 +539,20 @@
 
   function connectWs() {
     clearTimeout(state.reconnectTimer);
+    clearInterval(pollTimer);
     if (state.ws) { try { state.ws.onclose = null; state.ws.close(); } catch {} }
-    const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
+
+    // Vercel Serverless Functions don't hold persistent WS connections — use smooth 2.5s live HTTP polling!
+    if (IS_VERCEL_STANDALONE) {
+      startHttpPolling();
+      return;
+    }
+
+    const wsBase = API_BASE
+      ? API_BASE.replace(/^http/, 'ws')
+      : `${location.protocol === 'https:' ? 'wss:' : 'ws:'}//${location.host}`;
     const since = state.lastSeq > 0 ? `&since=${state.lastSeq}` : '';
-    const ws = new WebSocket(`${proto}//${location.host}/ws?matchId=${encodeURIComponent(state.matchId)}${since}`);
+    const ws = new WebSocket(`${wsBase}/ws?matchId=${encodeURIComponent(state.matchId)}${since}`);
     state.ws = ws;
     setConn(state.hasConnected ? 'catching' : 'connecting', state.hasConnected ? 'Reconnecting…' : 'Connecting…');
 
@@ -567,6 +635,11 @@
     ws.onclose = () => {
       if (state.ws !== ws) return;
       state.reconnectAttempts += 1;
+      if (state.reconnectAttempts >= 3) {
+        // Automatic graceful fallback to live HTTP polling if proxy/host blocks WebSockets
+        startHttpPolling();
+        return;
+      }
       const delay = Math.min(8000, 600 * Math.pow(1.6, state.reconnectAttempts - 1));
       setConn('reconnecting', 'Reconnecting');
       state.reconnectTimer = setTimeout(connectWs, delay);

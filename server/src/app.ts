@@ -362,7 +362,7 @@ export function createExpressApp(deps: AppDeps) {
 
     // Seed 2 opening deliveries immediately so the drafted 20-over match feels alive at once
     const first = await customMatches.tick(matchId);
-    if (autoPlay) customMatches.startAuto(matchId, 2500);
+    if (autoPlay && process.env.VERCEL !== '1') customMatches.startAuto(matchId, 2500);
 
     const cycleBalls = await repo.getBallsForCycle(matchId, 1);
     const scorecard = computeScorecard(await repo.getMatch(matchId) ?? matchRecord, cycleBalls);
@@ -447,7 +447,7 @@ export function createExpressApp(deps: AppDeps) {
 
   app.get('/api/matches/:id/balls', async (req, res) => {
     const matchId = String(req.params.id);
-    const match = await repo.getMatch(matchId);
+    let match = await repo.getMatch(matchId);
     if (!match) {
       res.status(404).json({ error: `Match '${matchId}' not found` });
       return;
@@ -457,8 +457,27 @@ export function createExpressApp(deps: AppDeps) {
       res.status(400).json({ error: parsed.error.issues[0]?.message ?? 'Invalid since parameter' });
       return;
     }
+    // On serverless Vercel (no background setInterval), advance 1 live ball on poll if >= 2.2s elapsed
+    if (process.env.VERCEL === '1' && req.query.tick === '1') {
+      const elapsed = Date.now() - new Date(match.updatedAt).getTime();
+      if (elapsed >= 2200) {
+        if (matchId === 'demo') {
+          await simulator.tick();
+        } else if (customMatches?.has(matchId) && match.status === 'live') {
+          await customMatches.tick(matchId);
+        }
+        match = (await repo.getMatch(matchId)) ?? match;
+      }
+    }
     const balls = await repo.getBallsSince(matchId, parsed.data.since);
-    res.json({ balls });
+    const cycleBalls = await repo.getBallsForCycle(matchId, match.currentCycle);
+    const scorecard = computeScorecard(match, cycleBalls);
+    res.json({
+      balls,
+      scorecard,
+      winProbability: estimateWinProbability(scorecard),
+      lastSeq: match.lastSeq,
+    });
   });
 
   // ---- Predictions ----

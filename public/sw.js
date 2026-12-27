@@ -1,6 +1,6 @@
-const SHELL_CACHE = 'krikbuzz-shell-v10';
-const DATA_CACHE = 'krikbuzz-data-v10';
-const SHELL = ['/', '/index.html', '/styles.css', '/app.js', '/stickman-3d.js', '/stadium-bg.jpg', '/favicon.svg', '/manifest.webmanifest', '/judge.html'];
+const SHELL_CACHE = 'krikbuzz-shell-v11';
+const DATA_CACHE = 'krikbuzz-data-v11';
+const SHELL = ['/', '/index.html', '/styles.css', '/config.js', '/app.js', '/stickman-3d.js', '/stadium-bg.jpg', '/favicon.svg', '/manifest.webmanifest', '/judge.html'];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(SHELL_CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));

@@ -5,7 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Judge Mode · Krikbuzz Live</title>
   <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
-  <link rel="stylesheet" href="/styles.css?v=6" />
+  <link rel="stylesheet" href="/styles.css?v=11" />
+  <script src="/config.js?v=11"></script>
   <style>
     .judge-grid { display: grid; grid-template-columns: 1fr; gap: 14px; }
     @media (min-width: 780px) { .judge-grid { grid-template-columns: 1fr 1fr; } }
@@ -77,28 +78,49 @@
       box.scrollTop = box.scrollHeight;
     };
 
+    const API_BASE = (window.KRIKBUZZ_API_BASE || '').replace(/\/+$/, '');
+    const IS_VERCEL_STANDALONE = !API_BASE && /\.vercel\.app$/i.test(location.hostname);
     let lastSeq = 0;
     let ws = null;
+    let pollIv = null;
     let dropped = false;
 
+    function handleBallMsg(msg) {
+      const delay = Math.max(0, Date.now() - new Date(msg.timestamp || msg.createdAt || Date.now()).getTime());
+      lastSeq = Math.max(lastSeq, msg.seq);
+      document.getElementById('kpi-seq').textContent = `#${lastSeq}`;
+      if (!msg.replayed) {
+        document.getElementById('kpi-lat').textContent = `${delay} ms`;
+        document.getElementById('ws-status').textContent = IS_VERCEL_STANDALONE ? 'Live (Poll)' : 'Live';
+      }
+      log(`${msg.replayed ? 'REPLAYED' : 'LIVE'} ball seq=#${msg.seq} (${msg.ballLabel}) ${msg.runs} run(s)`);
+    }
+
     function connect(withSince) {
-      const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
+      clearInterval(pollIv);
+      if (IS_VERCEL_STANDALONE) {
+        document.getElementById('ws-status').textContent = withSince ? 'Catching up…' : 'Live (Poll)';
+        const doPoll = async () => {
+          try {
+            const res = await fetch(`${API_BASE}/api/matches/demo/balls?since=${lastSeq}&tick=1`);
+            const data = await res.json();
+            (data.balls || []).forEach((b) => handleBallMsg({ ...b, replayed: withSince && data.balls.length > 1 }));
+          } catch {}
+        };
+        doPoll();
+        pollIv = setInterval(doPoll, 2500);
+        return;
+      }
+      const wsBase = API_BASE
+        ? API_BASE.replace(/^http/, 'ws')
+        : `${location.protocol === 'https:' ? 'wss:' : 'ws:'}//${location.host}`;
       const qs = withSince && lastSeq > 0 ? `&since=${lastSeq}` : '';
-      ws = new WebSocket(`${proto}//${location.host}/ws?matchId=demo${qs}`);
+      ws = new WebSocket(`${wsBase}/ws?matchId=demo${qs}`);
       document.getElementById('ws-status').textContent = withSince ? 'Catching up…' : 'Live';
       ws.onopen = () => log(withSince ? `Reconnected with since=${lastSeq}` : 'Connected live');
       ws.onmessage = (e) => {
         const msg = JSON.parse(e.data);
-        if (msg.type === 'ball') {
-          const delay = Math.max(0, Date.now() - new Date(msg.timestamp).getTime());
-          lastSeq = Math.max(lastSeq, msg.seq);
-          document.getElementById('kpi-seq').textContent = `#${lastSeq}`;
-          if (!msg.replayed) {
-            document.getElementById('kpi-lat').textContent = `${delay} ms`;
-            document.getElementById('ws-status').textContent = 'Live';
-          }
-          log(`${msg.replayed ? 'REPLAYED' : 'LIVE'} ball seq=#${msg.seq} (${msg.ballLabel}) ${msg.runs} run(s)`);
-        }
+        if (msg.type === 'ball') handleBallMsg(msg);
       };
       ws.onclose = () => { if (!dropped) setTimeout(() => connect(true), 1500); };
     }
@@ -110,6 +132,7 @@
       btn.disabled = true;
       const savedSeq = lastSeq;
       if (ws) ws.close();
+      clearInterval(pollIv);
       document.getElementById('ws-status').textContent = 'Dropped (10s)';
       log(`DISCONNECTED at seq=#${savedSeq} — waiting 10 seconds to miss ~4 balls…`);
       let rem = 10;
@@ -127,7 +150,7 @@
     });
 
     document.getElementById('btn-demo-fan').addEventListener('click', async () => {
-      const res = await fetch('/api/auth/demo-fan', { method: 'POST' });
+      const res = await fetch(`${API_BASE}/api/auth/demo-fan`, { method: 'POST' });
       const data = await res.json();
       localStorage.setItem('kb_token', data.token);
       localStorage.setItem('kb_user', JSON.stringify(data.user));

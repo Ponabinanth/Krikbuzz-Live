@@ -29,7 +29,7 @@ Open:
 ```bash
 npm run typecheck   # Strict TypeScript check
 npm run build       # Compile server to dist/
-npm test            # 3 suites, 13 Vitest tests
+npm test            # 3 suites, 14 Vitest tests
 npm run load:test   # 50 concurrent WebSocket clients
 ```
 
@@ -60,6 +60,14 @@ Actual local **50-client WebSocket load test** result:
 
 ### Option 2: Docker / Railway / Fly.io
 A multi-stage `Dockerfile` and `Procfile` are included — deploy straight from the repo root.
+
+### Option 3: Vercel (`*.vercel.app`)
+`vercel.json`, `api/index.js`, and `public/config.js` are ready out of the box:
+1. Go to [vercel.com/new](https://vercel.com/new) → import `Ponabinanth/Krikbuzz-Live` (default settings are picked up from `vercel.json`).
+2. Click **Deploy** — runs standalone immediately with the serverless `/api/*` handler (`api/index.js`) and automatic 2.5s live HTTP polling fallback (no WebSocket errors).
+3. **Optional upgrades:**
+   - Add `DATABASE_URL` in Vercel **Project Settings → Environment Variables** for persistent PostgreSQL storage (SSL auto-enabled for Neon/Supabase).
+   - For persistent WebSockets (`<1s` fan-out), deploy the backend on Render/Railway and set `window.KRIKBUZZ_API_BASE = 'https://your-backend.onrender.com';` in `public/config.js`.
 
 ## Architecture
 

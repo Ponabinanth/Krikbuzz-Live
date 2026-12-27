@@ -1,0 +1,10 @@
+_legacy/
+node_modules/
+data/
+.env
+.env.*
+!.env.example
+server/tests/
+scripts/
+coverage/
+*.log

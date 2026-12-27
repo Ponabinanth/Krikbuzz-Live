@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Judge Mode · Krikbuzz Live</title>
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+  <link rel="stylesheet" href="/styles.css?v=6" />
+  <style>
+    .judge-grid { display: grid; grid-template-columns: 1fr; gap: 14px; }
+    @media (min-width: 780px) { .judge-grid { grid-template-columns: 1fr 1fr; } }
+    .kpi { font-family: var(--font-score); font-size: 2.3rem; font-weight: 900; color: var(--gold); }
+    .check-list { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 8px; }
+    .check-list li { display: flex; justify-content: space-between; align-items: center; padding: 8px 10px; border-radius: 10px; background: rgba(7,26,47,0.65); border: 1px solid var(--border); font-size: 0.86rem; }
+    .check-list a { color: var(--gold); font-weight: 700; text-decoration: none; }
+    .log-box { font-family: monospace; font-size: 0.76rem; background: #071A2F; border: 1px solid var(--border); border-radius: 10px; padding: 10px; max-height: 180px; overflow-y: auto; }
+  </style>
+</head>
+<body>
+  <div class="stadium-bg" aria-hidden="true">
+    <div class="floodlight fl-left"></div>
+    <div class="floodlight fl-right"></div>
+    <div class="stadium-overlay"></div>
+  </div>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <a href="/" class="brand">
+        <img src="/favicon.svg" alt="" width="32" height="32" />
+        <div>
+          <span class="brand-title">KRIKBUZZ <span class="gold">JUDGE MODE</span></span>
+          <span class="brand-venue">Quick verification console · no admin creds exposed</span>
+        </div>
+      </a>
+      <a href="/" class="pill-btn judge-link">← Back to Live Match</a>
+    </div>
+  </header>
+
+  <main class="container">
+    <div class="judge-grid">
+      <section class="card">
+        <div class="card-head"><h2>1. One-Click Demo Fan Login</h2><span id="fan-status" class="badge badge-gold">Signed out</span></div>
+        <p class="muted small">Logs you into a dedicated <strong>fan</strong> account so you can test predictions, chat rate-limits, and moderation immediately. Admin credentials are never shown on public pages.</p>
+        <button id="btn-demo-fan" type="button" class="btn-green">Log in as Demo Fan</button>
+      </section>
+
+      <section class="card">
+        <div class="card-head"><h2>2. Live Latency &amp; Replay Test</h2><span id="ws-status" class="badge badge-green">Live</span></div>
+        <div style="display:flex;gap:20px;align-items:baseline;margin-bottom:10px;">
+          <div><div class="muted small">Last delivery delay</div><div id="kpi-lat" class="kpi">— ms</div></div>
+          <div><div class="muted small">Last seq</div><div id="kpi-seq" class="kpi">#0</div></div>
+        </div>
+        <button id="btn-drop" type="button" class="btn-gold-sm" style="padding:10px 16px;">Drop my connection for 10 s</button>
+        <div id="drop-log" class="log-box" style="margin-top:10px;">Connecting to /ws?matchId=demo…</div>
+      </section>
+    </div>
+
+    <section class="card" style="margin-top:14px;">
+      <div class="card-head"><h2>Requirement Checklist</h2><span class="muted small">Click any item to jump to it</span></div>
+      <ul class="check-list">
+        <li><span>M1 · Auth &amp; server-enforced fan/admin roles</span><a href="/">Sign in / Simulate →</a></li>
+        <li><span>M2 · Sequenced balls &amp; pure scorecard (legal overs)</span><a href="/">Scoreboard &amp; Feed →</a></li>
+        <li><span>M3 · WebSocket fan-out (&lt;1s) &amp; reconnect replay</span><span>Use button above ↑</span></li>
+        <li><span>M4 · Next-over predictions, lock (409), scoring (10/3)</span><a href="/">Predict &amp; Leaderboard →</a></li>
+        <li><span>M5 · Fan chat (5/10s → 429, EN/HI/TA mod → 422)</span><a href="/">Chat Tab →</a></li>
+        <li><span>M6 · Number-checked commentary &amp; server-only Ask</span><a href="/">Feed &amp; Ask Tab →</a></li>
+        <li><span>Bonus · Offline PWA, Wicket Alerts, Voice Ask</span><a href="/">Header Bell &amp; Ask Mic →</a></li>
+      </ul>
+    </section>
+  </main>
+
+  <script>
+    const log = (msg) => {
+      const box = document.getElementById('drop-log');
+      const line = document.createElement('div');
+      line.textContent = `[${new Date().toLocaleTimeString()}] ${msg}`;
+      box.appendChild(line);
+      box.scrollTop = box.scrollHeight;
+    };
+
+    let lastSeq = 0;
+    let ws = null;
+    let dropped = false;
+
+    function connect(withSince) {
+      const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
+      const qs = withSince && lastSeq > 0 ? `&since=${lastSeq}` : '';
+      ws = new WebSocket(`${proto}//${location.host}/ws?matchId=demo${qs}`);
+      document.getElementById('ws-status').textContent = withSince ? 'Catching up…' : 'Live';
+      ws.onopen = () => log(withSince ? `Reconnected with since=${lastSeq}` : 'Connected live');
+      ws.onmessage = (e) => {
+        const msg = JSON.parse(e.data);
+        if (msg.type === 'ball') {
+          const delay = Math.max(0, Date.now() - new Date(msg.timestamp).getTime());
+          lastSeq = Math.max(lastSeq, msg.seq);
+          document.getElementById('kpi-seq').textContent = `#${lastSeq}`;
+          if (!msg.replayed) {
+            document.getElementById('kpi-lat').textContent = `${delay} ms`;
+            document.getElementById('ws-status').textContent = 'Live';
+          }
+          log(`${msg.replayed ? 'REPLAYED' : 'LIVE'} ball seq=#${msg.seq} (${msg.ballLabel}) ${msg.runs} run(s)`);
+        }
+      };
+      ws.onclose = () => { if (!dropped) setTimeout(() => connect(true), 1500); };
+    }
+
+    document.getElementById('btn-drop').addEventListener('click', () => {
+      if (dropped) return;
+      dropped = true;
+      const btn = document.getElementById('btn-drop');
+      btn.disabled = true;
+      const savedSeq = lastSeq;
+      if (ws) ws.close();
+      document.getElementById('ws-status').textContent = 'Dropped (10s)';
+      log(`DISCONNECTED at seq=#${savedSeq} — waiting 10 seconds to miss ~4 balls…`);
+      let rem = 10;
+      const iv = setInterval(() => {
+        rem--;
+        btn.textContent = `Reconnecting in ${rem}s…`;
+        if (rem <= 0) {
+          clearInterval(iv);
+          dropped = false;
+          btn.disabled = false;
+          btn.textContent = 'Drop my connection for 10 s';
+          connect(true);
+        }
+      }, 1000);
+    });
+
+    document.getElementById('btn-demo-fan').addEventListener('click', async () => {
+      const res = await fetch('/api/auth/demo-fan', { method: 'POST' });
+      const data = await res.json();
+      localStorage.setItem('kb_token', data.token);
+      localStorage.setItem('kb_user', JSON.stringify(data.user));
+      document.getElementById('fan-status').textContent = `Signed in: ${data.user.name}`;
+      document.getElementById('fan-status').className = 'badge badge-green';
+      log(`Logged in as fan (${data.user.email})`);
+    });
+
+    connect(false);
+  </script>
+</body>
+</html>
